@@ -1,0 +1,57 @@
+name: Train on my CSV
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What to do
+        type: choice
+        options: [report, inspect, compare, tune, text, cluster, outliers, plot3d, forecast, fill, clean]
+        default: report
+      csv:
+        description: Path of the CSV file in this repository
+        required: true
+        default: ram_price.csv
+      target:
+        description: Column to predict (report, compare, tune, text, plot3d, fill; optional for clean)
+        default: price
+      column:
+        description: Text column (text), or numeric column (forecast)
+        default: ""
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Run task
+        env:
+          TASK: ${{ inputs.task }}
+          CSV: ${{ inputs.csv }}
+          TARGET: ${{ inputs.target }}
+          COLUMN: ${{ inputs.column }}
+        run: |
+          set -o pipefail
+          mkdir results
+          case "$TASK" in
+            report)   args=(--target "$TARGET" --out results/report.html) ;;
+            plot3d)   args=(--target "$TARGET" --out results/chart3d.html) ;;
+            forecast) args=(--column "$COLUMN" --out results/forecast.html) ;;
+            fill)     args=(--target "$TARGET" --out results/filled.csv) ;;
+            clean)    args=(--keep "$TARGET" --out results/cleaned.csv) ;;
+            compare)  args=(--target "$TARGET") ;;
+            tune)     args=(--target "$TARGET" --out results/model.joblib) ;;
+            text)     args=(--column "$COLUMN" --target "$TARGET" --out results/model.joblib) ;;
+            cluster)  args=(--out results/clusters.csv) ;;
+            outliers) args=(--out results/outliers.csv) ;;
+            *)        args=() ;;
+          esac
+          python mg_cli.py "$TASK" "$CSV" "${args[@]}" | tee results/output.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ml-results
+          path: results/
