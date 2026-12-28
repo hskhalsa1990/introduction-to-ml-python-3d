@@ -1,0 +1,100 @@
+<!DOCTYPE html><html lang="pa"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ML ਸਿੱਖੋ</title>
+<style>:root{color-scheme:dark}body{background:#0d1117;color:#e6edf3;font-family:system-ui;max-width:600px;margin:auto;padding:10px}
+button,select,input{font-size:16px;padding:8px;margin:3px}canvas{width:100%;touch-action:none;border:1px solid #444}a{color:#6cb6ff}section{display:none}section.on{display:block}</style><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"><script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script><script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script></head><body>
+<nav id="nav"></nav><p><a href="index.html">ML ਖੇਡ-ਮੈਦਾਨ</a> · <a href="3d.html">3D</a></p>
+<section id="gd"><canvas id="g" width="600" height="600"></canvas><label>Learning rate <input id="lr" type="range" min="0.02" max="1.1" step="0.02" value="0.2"></label><label>Momentum <input id="mo" type="range" min="0" max="0.95" step="0.05" value="0.8"></label><button id="go"></button><p id="gi"></p></section>
+<section id="nn"><canvas id="n" width="600" height="600"></canvas><label>Layers <input id="ly" value="3,5,4,2"></label><button id="xor">XOR train</button><p id="xi"></p></section>
+<section id="dr"><p id="dh"></p><canvas id="d" width="280" height="280" style="max-width:280px;background:#000"></canvas><br><input id="lab" size="4" placeholder="ੳ / 5"><button id="teach"></button><button id="guess"></button><button id="wipe"></button><button id="undo"></button><button id="reset"></button><p id="ans"></p></section>
+<section id="qz"><p id="q"></p><div id="op"></div><p id="sc"></p></section>
+<script>
+const $=id=>document.getElementById(id);let en=false,tab="gd";
+const T={gd:["3D ਗ੍ਰੇਡੀਐਂਟ","3D gradient"],nn:["3D ਨੈੱਟਵਰਕ","3D network"],dr:["ਅੱਖਰ ਪਛਾਣ","Recognize"],qz:["ਕੁਇਜ਼","Quiz"]};
+const t=(p,e)=>en?e:p;
+function nav(){$("nav").replaceChildren(...Object.keys(T).map(k=>btn(T[k][+en],()=>{tab=k;nav()})),btn(en?"ਪੰਜਾਬੀ":"English",()=>{en=!en;nav();quiz()}));
+for(const k in T)$(k).className=k===tab?"on":"";$("go").textContent=t("ਚਲਾਓ","Run");$("teach").textContent=t("ਸਿਖਾਓ","Teach");$("guess").textContent=t("ਪਛਾਣੋ","Guess");$("wipe").textContent=t("ਸਾਫ਼","Clear");
+$("undo").textContent=t("ਆਖਰੀ ਸਿਖਲਾਈ ਹਟਾਓ","Undo teach");$("reset").textContent=t("ਸਭ ਭੁੱਲੋ","Forget all");
+$("dh").textContent=t("ਅੱਖਰ ਜਾਂ ਅੰਕ ਲਿਖੋ, ਉਸਦਾ ਨਾਮ ਭਰੋ ਅਤੇ 'ਸਿਖਾਓ' ਦਬਾਓ (ਹਰ ਇੱਕ 3-5 ਵਾਰ)। ਫਿਰ 'ਪਛਾਣੋ'।","Draw a letter or digit, name it and press Teach (3-5 times each). Then Guess.")}
+function btn(s,f){const b=document.createElement("button");b.textContent=s;b.onclick=f;return b}
+
+let yaw=.6,drag=null,w=[1.7,1.5],trail=[],run=false,m=[1.7,1.5],vel=[0,0],mtrail=[];
+const loss=(a,b)=>a*a/2+b*b/3;
+function P(x,y,z){const a=x*Math.cos(yaw)-z*Math.sin(yaw),b=x*Math.sin(yaw)+z*Math.cos(yaw);return[300+a*100,400-y*90+b*45]}
+function line(c,p,col){c.strokeStyle=col;c.beginPath();p.forEach((q,i)=>i?c.lineTo(...q):c.moveTo(...q));c.stroke()}
+function gd(){const c=$("g").getContext("2d");c.clearRect(0,0,600,600);c.lineWidth=1;
+for(let i=-2;i<=2.01;i+=.25){const u=[],v=[];for(let j=-2;j<=2.01;j+=.25){u.push(P(i,loss(i,j),j));v.push(P(j,loss(j,i),i))}line(c,u,"#2f6f9f");line(c,v,"#2f6f9f")}
+c.lineWidth=4;line(c,mtrail.map(p=>P(p[0],loss(...p),p[1])),"#3ddc84");c.fillStyle="#3ddc84";c.beginPath();c.arc(...P(m[0],loss(...m),m[1]),9,0,7);c.fill();
+line(c,trail.map(p=>P(p[0],loss(...p),p[1])),"#ffb000");c.fillStyle="#ff5555";c.beginPath();c.arc(...P(w[0],loss(...w),w[1]),9,0,7);c.fill();
+$("gi").textContent=`step ${Math.max(trail.length-1,0)} · 🟠 GD ${loss(...w).toFixed(4)} · 🟢 momentum ${loss(...m).toFixed(4)}`}
+$("go").onclick=()=>{w=[1.7,1.5];trail=[[...w]];m=[...w];vel=[0,0];mtrail=[[...m]];run=true};
+setInterval(()=>{if(!run)return;const r=+$("lr").value;w=[w[0]-r*w[0],w[1]-r*w[1]*2/3];trail.push([...w]);
+const beta=+$("mo").value,g=[m[0],m[1]*2/3];vel=vel.map((v,i)=>beta*v-r*g[i]);m=m.map((x,i)=>x+vel[i]);mtrail.push([...m]);
+if(trail.length>40||Math.max(loss(...w),loss(...m))<1e-4||Math.max(loss(...w),loss(...m))>20)run=false;gd()},250);
+
+function nn(){const c=$("n").getContext("2d");c.clearRect(0,0,600,600);
+const sizes=$("ly").value.split(",").map(Number).filter(n=>n>0&&n<=8).slice(0,6);
+const L=sizes.map((n,l)=>Array.from({length:n},(_,i)=>{const a=n>1?i/n*2*Math.PI:0,r=n>1?.8:0;return P(sizes.length>1?l/(sizes.length-1)*3-1.5:0,1.2+r*Math.sin(a),r*Math.cos(a))}));
+c.lineWidth=1;L.slice(1).forEach((layer,l)=>layer.forEach((q,j)=>L[l].forEach((p,i)=>{const v=net?net.w[l][j][i]:null;
+c.lineWidth=v===null?1:Math.min(1+Math.abs(v),9);line(c,[p,q],v===null?"#456":v>0?"#3ddc84":"#ff6b6b")})));
+L.forEach((layer,l)=>layer.forEach(p=>{c.fillStyle=`hsl(${l*70+200},70%,60%)`;c.beginPath();c.arc(...p,13,0,7);c.fill()}))}
+$("ly").oninput=()=>{net=null;$("xi").textContent="";nn()};
+// A real 2-4-1 network (tanh, sigmoid output) learning XOR by gradient descent.
+let net=null,epoch=0;
+const X=[[0,0],[0,1],[1,0],[1,1]],Y=[0,1,1,0];
+function forward(x){const h=net.w[0].map((r,j)=>Math.tanh(r[0]*x[0]+r[1]*x[1]+net.b[j]));
+return[h,1/(1+Math.exp(-(h.reduce((s,v,j)=>s+v*net.w[1][0][j],0)+net.b[4])))]}
+function learn(){X.forEach((x,n)=>{const[h,o]=forward(x),d=o-Y[n];h.forEach((v,j)=>{const dh=d*net.w[1][0][j]*(1-v*v);
+net.w[1][0][j]-=.3*d*v;net.w[0][j]=net.w[0][j].map((w,i)=>w-.3*dh*x[i]);net.b[j]-=.3*dh});net.b[4]-=.3*d});epoch++}
+$("xor").onclick=()=>{const r=()=>Math.random()*2-1;$("ly").value="2,4,1";epoch=0;net={w:[[0,1,2,3].map(()=>[r(),r()]),[[r(),r(),r(),r()]]],b:[r(),r(),r(),r(),r()]}};
+setInterval(()=>{if(!net||epoch>=2000)return;for(let i=0;i<40;i++)learn();nn();
+$("xi").textContent=`epoch ${epoch} · `+X.map(x=>`${x.join("⊕")} → ${forward(x)[1].toFixed(2)}`).join(" · ")},100);
+for(const id of["g","n"]){const e=$(id);e.onpointerdown=v=>{drag=v.clientX;e.setPointerCapture(v.pointerId)};e.onpointerup=e.onpointercancel=()=>drag=null;
+e.onpointermove=v=>{if(drag===null)return;yaw+=(v.clientX-drag)*.01;drag=v.clientX;gd();nn()}}
+
+const d=$("d"),dc=d.getContext("2d");let pen=null,shown=false;
+let data=[];try{data=JSON.parse(localStorage.getItem("letters"))||[]}catch(e){}
+const at=e=>{const r=d.getBoundingClientRect();return[(e.clientX-r.left)*280/r.width,(e.clientY-r.top)*280/r.height]};
+d.onpointerdown=e=>{pen=at(e);d.setPointerCapture(e.pointerId)};d.onpointerup=d.onpointercancel=()=>pen=null;
+d.onpointermove=e=>{if(!pen)return;const q=at(e);dc.lineWidth=18;dc.lineCap="round";line(dc,[pen,q],"#fff");pen=q;shown=true};
+const wipe=()=>{dc.clearRect(0,0,280,280);shown=false};$("wipe").onclick=wipe;
+// Crop to the drawing and shrink to 16x16 so position and size do not matter.
+function features(){const p=dc.getImageData(0,0,280,280).data;let x0=280,y0=280,x1=0,y1=0;
+for(let y=0;y<280;y++)for(let x=0;x<280;x++)if(p[(y*280+x)*4+3]>0){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+const s=Math.max(x1-x0,y1-y0)+1,o=document.createElement("canvas");o.width=o.height=16;const c=o.getContext("2d");
+c.drawImage(d,(x0+x1-s)/2,(y0+y1-s)/2,s,s,0,0,16,16);return Array.from(c.getImageData(0,0,16,16).data).filter((_,i)=>i%4===3)}
+$("teach").onclick=()=>{const l=$("lab").value.trim();if(!l||!shown)return;data.push([l,features()]);try{localStorage.setItem("letters",JSON.stringify(data))}catch(e){}
+$("ans").textContent=`${l}: ${data.filter(x=>x[0]===l).length}`;wipe()};
+$("guess").onclick=()=>{if(!data.length||!shown)return;const f=features();const best=data.map(([l,v])=>[v.reduce((s,a,i)=>s+(a-f[i])**2,0),l]).sort((a,b)=>a[0]-b[0])[0];$("ans").textContent="→ "+best[1]};
+
+const keep=()=>{try{localStorage.setItem("letters",JSON.stringify(data))}catch(e){}};
+$("undo").onclick=()=>{const x=data.pop();keep();$("ans").textContent=x?`− ${x[0]} (${data.length})`:"0"};
+// Two taps to forget, so one accidental tap does not erase the training.
+let armed=false;$("reset").onclick=()=>{if(!armed){armed=true;$("ans").textContent=t("ਪੱਕਾ? ਦੁਬਾਰਾ ਦਬਾਓ","Sure? Tap again");return}armed=false;data=[];keep();$("ans").textContent="0"};
+// chapter questions: [Punjabi, English, options, index of answer]
+const Q=[["ਅਧਿਆਇ 1: X ਅਤੇ y ਵਿੱਚੋਂ y ਕੀ ਹੈ?", "Ch 1: Of X and y, what is y?", ["Target", "Features"], 0],
+["ਅਧਿਆਇ 1: train_test_split ਡਿਫ਼ਾਲਟ ਵਿੱਚ ਟੈਸਟ ਲਈ ਕਿੰਨਾ ਰੱਖਦਾ ਹੈ?", "Ch 1: Default test share in train_test_split?", ["50%", "25%"], 1],
+["ਅਧਿਆਇ 2: Ridge ਕਿਹੜੀ regularization ਵਰਤਦਾ ਹੈ?", "Ch 2: Which regularization does Ridge use?", ["L2", "L1"], 0],
+["ਅਧਿਆਇ 2: Random forest ਕੀ ਹੈ?", "Ch 2: What is a random forest?", ["One deep tree", "Many trees combined"], 1],
+["ਅਧਿਆਇ 3: MinMaxScaler ਡੇਟਾ ਨੂੰ ਕਿਸ ਹੱਦ ਵਿੱਚ ਲਿਆਉਂਦਾ ਹੈ?", "Ch 3: MinMaxScaler's default range?", ["0 to 1", "-10 to 10"], 0],
+["ਅਧਿਆਇ 3: k-Means ਨੂੰ ਪਹਿਲਾਂ ਕੀ ਦੱਸਣਾ ਪੈਂਦਾ ਹੈ?", "Ch 3: What must k-Means be told?", ["True labels", "Number of clusters"], 1],
+["ਅਧਿਆਇ 4: Binning ਕੀ ਕਰਦੀ ਹੈ?", "Ch 4: What does binning do?", ["Splits a number into ranges", "Removes rows"], 0],
+["ਅਧਿਆਇ 4: L1 feature selection ਵਿੱਚ ਕਿਹੜਾ ਮਾਡਲ ਮਦਦ ਕਰਦਾ ਹੈ?", "Ch 4: Which model helps L1 feature selection?", ["k-NN", "Lasso"], 1],
+["ਅਧਿਆਇ 5: Precision ਕਿਸ ਬਾਰੇ ਹੈ?", "Ch 5: What is precision about?", ["How many predicted positives are right", "How many positives were found"], 0],
+["ਅਧਿਆਇ 5: GridSearchCV ਕੀ ਲੱਭਦਾ ਹੈ?", "Ch 5: What does GridSearchCV find?", ["Missing values", "Best parameters"], 1],
+["ਅਧਿਆਇ 6: Pipeline ਦਾ ਆਖਰੀ ਕਦਮ ਆਮ ਤੌਰ 'ਤੇ ਕੀ ਹੁੰਦਾ ਹੈ?", "Ch 6: Usual last step of a Pipeline?", ["A model", "A test set"], 0],
+["ਅਧਿਆਇ 6: ਸਕੇਲਰ ਕਿਸ ਡੇਟਾ 'ਤੇ fit ਕਰੀਏ?", "Ch 6: Which data to fit the scaler on?", ["All data", "Training data only"], 1],
+["ਅਧਿਆਇ 7: Bag of words ਕੀ ਗਿਣਦਾ ਹੈ?", "Ch 7: What does bag of words count?", ["Word occurrences", "Sentence order"], 0],
+["ਅਧਿਆਇ 7: Stop words ਕੀ ਹਨ?", "Ch 7: What are stop words?", ["Spelling mistakes", "Very common words"], 1],
+["ਅਧਿਆਇ 1: ਟੈਸਟ ਡੇਟਾ ਕਿਉਂ ਵੱਖ ਰੱਖਦੇ ਹਾਂ?","Ch 1: Why keep test data apart?",["To measure on unseen data","To train faster"],0],
+["ਅਧਿਆਇ 2: k-NN ਵਿੱਚ k=1 ਦਾ ਖ਼ਤਰਾ?","Ch 2: Risk of k=1 in k-NN?",["Underfitting","Overfitting"],1],
+["ਅਧਿਆਇ 3: PCA ਕੀ ਕਰਦਾ ਹੈ?","Ch 3: What does PCA do?",["Reduces dimensions","Adds labels"],0],
+["ਅਧਿਆਇ 4: ਸ਼੍ਰੇਣੀ ਵਾਲੇ ਟੈਕਸਟ ਲਈ?","Ch 4: For categorical text?",["StandardScaler","One-hot encoding"],1],
+["ਅਧਿਆਇ 5: cross-validation ਕੀ ਹੈ?","Ch 5: What is cross-validation?",["Testing on several splits","Deleting outliers"],0],
+["ਅਧਿਆਇ 6: Pipeline ਕੀ ਰੋਕਦੀ ਹੈ?","Ch 6: What does a Pipeline prevent?",["Missing files","Data leakage"],1],
+["ਅਧਿਆਇ 7: tf-idf ਕਿਸ ਨੂੰ ਵੱਧ ਭਾਰ ਦਿੰਦਾ ਹੈ?","Ch 7: What does tf-idf weight up?",["Distinctive words","Common words"],0]];
+let qi=0,score=0,best=0;try{best=+localStorage.getItem("best")||0}catch(e){}
+const shuffle=()=>{for(let i=Q.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[Q[i],Q[j]]=[Q[j],Q[i]]}};shuffle();
+function quiz(){if(qi>=Q.length){best=Math.max(best,score);try{localStorage.setItem("best",best)}catch(e){}
+$("q").textContent=`${t("ਸਕੋਰ","Score")}: ${score}/${Q.length} · ${t("ਸਭ ਤੋਂ ਵਧੀਆ","Best")}: ${best}`;$("op").replaceChildren(btn("↻",()=>{qi=score=0;shuffle();$("sc").textContent="";quiz()}));return}
+const q=Q[qi];$("q").textContent=`(${qi+1}/${Q.length}) ${q[+en]}`;$("op").replaceChildren(...q[2].map((o,i)=>btn(o,()=>{const ok=i===q[3];score+=ok;$("sc").textContent=ok?"✅":"❌ "+q[2][q[3]];qi++;quiz()})))}
+nav();gd();nn();quiz();
+</script><section class="on" id="equations"><h2>Key equations</h2><p>Gradient descent: $w \leftarrow w - \eta\,\partial L/\partial w$</p><p>Gini impurity: $G = 1 - \sum_k p_k^2$</p><p>PCA: $\Sigma = V\Lambda V^\top$</p><p>$F_1 = 2\cdot\frac{\text{precision}\cdot\text{recall}}{\text{precision}+\text{recall}}$</p><p>Arrhenius: $\ln k = \ln A - \frac{E_a}{R}\cdot\frac{1}{T}$</p></section><script defer>window.addEventListener("load",()=>renderMathInElement(document.body,{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}]}));</script></body></html>

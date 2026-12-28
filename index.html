@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="pa">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ML ਖੇਡ-ਮੈਦਾਨ</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 16px auto; padding: 0 12px; max-width: 600px; }
+  canvas { border: 1px solid #888; width: 100%; height: auto; touch-action: manipulation; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; align-items: center; }
+  button, select { padding: 8px 12px; font-size: 16px; }
+  button.on { outline: 3px solid #e0a800; }
+  .hint { opacity: .7; font-size: 14px; }
+</style>
+</head>
+<body>
+<h2>ML ਖੇਡ-ਮੈਦਾਨ</h2>
+<p class="hint">ਰੰਗ ਚੁਣੋ, ਫਿਰ ਕੈਨਵਸ 'ਤੇ ਟੈਪ ਕਰੋ। ਸਾਰਾ ਕੰਮ ਤੁਹਾਡੇ ਬਰਾਊਜ਼ਰ ਵਿੱਚ ਹੁੰਦਾ ਹੈ।</p>
+<div class="row">
+  <button id="blue" class="on">🔵 ਨੀਲਾ</button>
+  <button id="red">🔴 ਲਾਲ</button>
+  <button id="undo">ਵਾਪਸ</button>
+  <button id="clear">ਸਾਫ਼ ਕਰੋ</button>
+</div>
+<div class="row">
+  <select id="algo" aria-label="ਐਲਗੋਰਿਦਮ">
+    <option value="knn">k-NN</option>
+    <option value="tree">ਫ਼ੈਸਲੇ ਦਾ ਰੁੱਖ</option>
+    <option value="logreg">ਲੌਜਿਸਟਿਕ ਰੀਗ੍ਰੈਸ਼ਨ</option>
+    <option value="kmeans">k-Means (ਕਲੱਸਟਰਿੰਗ)</option>
+  </select>
+  <select id="sample" aria-label="ਨਮੂਨਾ ਡੇਟਾ">
+    <option value="">ਨਮੂਨਾ ਡੇਟਾ…</option>
+    <option value="blobs">ਦੋ ਝੁੰਡ</option>
+    <option value="moons">ਦੋ ਚੰਦ</option>
+    <option value="circles">ਚੱਕਰ</option>
+  </select>
+</div>
+<div class="row">
+  <label><span id="pname">k</span> = <b id="pval">3</b>
+    <input id="param" type="range" min="1" max="15" value="3"></label>
+</div>
+<canvas id="c" width="600" height="600"></canvas>
+<p id="stats"></p>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const ctx = $("c").getContext("2d");
+  let points = [], label = 1;
+
+  function knn(data, k) {
+    return (x, y) => {
+      const near = data.map(p => [(p.x - x) ** 2 + (p.y - y) ** 2, p.label])
+        .sort((a, b) => a[0] - b[0]).slice(0, k);
+      const ones = near.reduce((s, n) => s + n[1], 0);
+      return ones * 2 === near.length ? near[0][1] : Number(ones * 2 > near.length);
+    };
+  }
+
+  function tree(data, depth) {
+    const ones = data.reduce((s, p) => s + p.label, 0);
+    const leaf = () => Number(ones * 2 >= data.length);
+    if (!depth || ones === 0 || ones === data.length) return leaf;
+    const gini = (n, o) => n ? 2 * o * (n - o) / n : 0;
+    let best = null;
+    for (const axis of ["x", "y"]) {
+      const sorted = [...data].sort((a, b) => a[axis] - b[axis]);
+      let left = 0;
+      for (let i = 1; i < sorted.length; i++) {
+        left += sorted[i - 1].label;
+        if (sorted[i][axis] === sorted[i - 1][axis]) continue;
+        const score = gini(i, left) + gini(sorted.length - i, ones - left);
+        if (!best || score < best.score)
+          best = { score, axis, at: (sorted[i][axis] + sorted[i - 1][axis]) / 2 };
+      }
+    }
+    if (!best) return leaf;
+    const low = tree(data.filter(p => p[best.axis] < best.at), depth - 1);
+    const high = tree(data.filter(p => p[best.axis] >= best.at), depth - 1);
+    return (x, y) => ((best.axis === "x" ? x : y) < best.at ? low : high)(x, y);
+  }
+
+  function logreg(data) {
+    let a = 0, b = 0, c = 0;
+    for (let step = 0; step < 600; step++) {
+      let da = 0, db = 0, dc = 0;
+      for (const p of data) {
+        const err = 1 / (1 + Math.exp(-(a * (p.x - .5) + b * (p.y - .5) + c))) - p.label;
+        da += err * (p.x - .5); db += err * (p.y - .5); dc += err;
+      }
+      const rate = 8 / data.length;
+      a -= rate * da; b -= rate * db; c -= rate * dc;
+    }
+    return (x, y) => Number(a * (x - .5) + b * (y - .5) + c >= 0);
+  }
+
+  // Unsupervised: ignores the colors. Starts from points that are far apart.
+  function kmeans(data, k) {
+    const d = (p, q) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2;
+    const centers = [data[0]];
+    while (centers.length < Math.min(k, data.length))
+      centers.push(data.reduce((far, p) => {
+        const gap = q => Math.min(...centers.map(c => d(q, c)));
+        return gap(p) > gap(far) ? p : far;
+      }));
+    const nearest = p => centers.reduce((b, c, i) => d(p, c) < d(p, centers[b]) ? i : b, 0);
+    for (let step = 0; step < 20; step++) {
+      const sums = centers.map(() => ({ x: 0, y: 0, n: 0 }));
+      for (const p of data) { const s = sums[nearest(p)]; s.x += p.x; s.y += p.y; s.n++; }
+      sums.forEach((s, i) => { if (s.n) centers[i] = { x: s.x / s.n, y: s.y / s.n }; });
+    }
+    return { centers, nearest };
+  }
+
+  function drawClusters() {
+    let text = points.length + " ਬਿੰਦੂ";
+    if (points.length) {
+      const k = Number($("param").value), { centers, nearest } = kmeans(points, k);
+      const color = (i, a) => `hsla(${i * 137 % 360},70%,50%,${a})`;
+      for (let px = 0; px < 600; px += 10)
+        for (let py = 0; py < 600; py += 10) {
+          ctx.fillStyle = color(nearest({ x: (px + 5) / 600, y: (py + 5) / 600 }), .25);
+          ctx.fillRect(px, py, 10, 10);
+        }
+      for (const p of points) {
+        ctx.beginPath(); ctx.arc(p.x * 600, p.y * 600, 6, 0, 7);
+        ctx.fillStyle = color(nearest(p), 1); ctx.fill();
+      }
+      ctx.font = "bold 28px sans-serif"; ctx.fillStyle = "#888";
+      for (const c of centers) ctx.fillText("✕", c.x * 600 - 10, c.y * 600 + 10);
+      text += " · " + centers.length + " ਕਲੱਸਟਰ";
+    }
+    $("stats").textContent = text;
+  }
+
+  function train(data) {
+    const v = Number($("param").value), algo = $("algo").value;
+    return algo === "knn" ? knn(data, v) : algo === "tree" ? tree(data, v) : logreg(data);
+  }
+
+  const accuracy = (model, data) =>
+    Math.round(100 * data.filter(p => model(p.x, p.y) === p.label).length / data.length);
+
+  function draw() {
+    const algo = $("algo").value;
+    $("param").parentElement.hidden = algo === "logreg";
+    $("pname").textContent = algo === "tree" ? "ਡੂੰਘਾਈ" : "k";
+
+    $("pval").textContent = $("param").value;
+    ctx.clearRect(0, 0, 600, 600);
+    if (algo === "kmeans") return drawClusters();
+    let text = points.length + " ਬਿੰਦੂ";
+    if (points.length) {
+      const model = train(points);
+      for (let px = 0; px < 600; px += 10)
+        for (let py = 0; py < 600; py += 10) {
+          ctx.fillStyle = model((px + 5) / 600, (py + 5) / 600) ? "rgba(70,120,220,.3)" : "rgba(220,70,70,.3)";
+          ctx.fillRect(px, py, 10, 10);
+        }
+      text += " · ਸਿਖਲਾਈ ਸਟੀਕਤਾ " + accuracy(model, points) + "%";
+    }
+    // Test score: every 4th point (in a fixed shuffled order) is held out.
+    if (points.length >= 12) {
+      const order = points.map((p, i) => [(i * 7919 + 13) % 1009, p]).sort((a, b) => a[0] - b[0]);
+      const testSet = order.filter((_, i) => i % 4 === 0).map(o => o[1]);
+      const trainSet = order.filter((_, i) => i % 4 !== 0).map(o => o[1]);
+      text += " · ਟੈਸਟ ਸਟੀਕਤਾ " + accuracy(train(trainSet), testSet) + "%";
+    }
+    for (const p of points) {
+      ctx.beginPath();
+      ctx.arc(p.x * 600, p.y * 600, 7, 0, 7);
+      ctx.fillStyle = p.label ? "#2f5fd0" : "#d03b3b";
+      ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
+    }
+    $("stats").textContent = text;
+  }
+
+  function sample(kind) {
+    const noise = () => (Math.random() - .5) * .12;
+    points = [];
+    for (let i = 0; i < 80; i++) {
+      const l = i % 2, t = Math.random() * Math.PI;
+      let x, y;
+      if (kind === "blobs") { x = (l ? .68 : .32) + noise() * 2; y = (l ? .65 : .35) + noise() * 2; }
+      else if (kind === "moons") {
+        x = l ? .38 + .25 * Math.cos(t) : .62 - .25 * Math.cos(t);
+        y = l ? .55 - .25 * Math.sin(t) : .45 + .25 * Math.sin(t);
+        x += noise(); y += noise();
+      } else {
+        const r = l ? .15 : .37;
+        x = .5 + r * Math.cos(2 * t) + noise() / 2; y = .5 + r * Math.sin(2 * t) + noise() / 2;
+      }
+      points.push({ x, y, label: l });
+    }
+  }
+
+  function pick(l) {
+    label = l;
+    $("blue").classList.toggle("on", l === 1);
+    $("red").classList.toggle("on", l === 0);
+  }
+  $("blue").onclick = () => pick(1);
+  $("red").onclick = () => pick(0);
+  $("undo").onclick = () => { points.pop(); draw(); };
+  $("clear").onclick = () => { points = []; $("sample").value = ""; draw(); };
+  $("algo").onchange = $("param").oninput = draw;
+  $("sample").onchange = e => { if (e.target.value) sample(e.target.value); draw(); };
+  $("c").addEventListener("click", e => {
+    const r = $("c").getBoundingClientRect();
+    points.push({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height, label });
+    draw();
+  });
+  draw();
+})();
+</script>
+</body>
+</html>
